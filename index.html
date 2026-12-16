@@ -435,6 +435,9 @@
   }
   .theme-dot:hover{ transform:scale(1.12); }
   .theme-dot.active{ border-color:#fff; box-shadow:0 0 0 2px rgba(255,255,255,0.25); transform:scale(1.12); }
+.item-head{display:block;width:100%;text-align:left;padding:10px;margin:4px 0;border:1px solid var(--line);border-radius:10px;background:#F1F0EA;cursor:pointer;font:inherit;font-size:13px;overflow-wrap:anywhere;}
+.hist-approve{display:block;margin-top:8px;}
+.hist-filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
 </style>
 </head>
 <body class="locked">
@@ -658,6 +661,7 @@
           <span>Descripción</span><span>Cant.</span><span>Precio</span><span>Valor</span><span></span><span></span>
         </div>
         <div id="itemsList" class="items-list"></div>
+        <button type="button" class="btn btn-small btn-ghost" style="margin-top:8px;" onclick="addItem()">+ Añadir ítem</button>
         <p id="optionsHint" class="field-hint" style="display:block;margin-top:10px;">💡 ¿Quieres ofrecer varias alternativas al cliente en una sola cotización? En cada ítem elige <strong>"Aplica a"</strong>: deja "Todas las opciones" para lo que va siempre (ej. mano de obra) y elige "Solo Opción 1", "Solo Opción 2"... para lo que cambia. El documento mostrará cada opción con su propio total.</p>
       </details>
 
@@ -1001,12 +1005,25 @@ async function cloudRequest(payload){
   return data;
 }
 
+const cloudFailed = new Set();
+function cloudBlocked(key){
+  if(!cloudFailed.has(key)) return false;
+  alert('No se cargaron tus datos de la nube. Para no dañar el historial no se guardó nada. Revisa internet y recarga la página.');
+  return true;
+}
+
 async function storageGet(key, shared=false){
   if(getSyncUrl()){
     try{
       const data = await cloudRequest({action:'get', key});
+      cloudFailed.delete(key);
+      try{ if(data.value) localStorage.setItem('cotizador::cache::'+key, data.value); }catch(e){}
       return (data.value !== undefined && data.value !== null && data.value !== '') ? {key, value: data.value, shared} : null;
-    }catch(e){ console.error('Fallo de sincronización (get), usando respaldo local', e); }
+    }catch(e){ console.error('Fallo de sincronización (get)', e);
+      cloudFailed.add(key);
+      const c = localStorage.getItem('cotizador::cache::'+key) ?? localStorage.getItem('cotizador::'+key);
+      return c !== null ? {key, value:c, shared} : null;
+    }
   }
   if(USING_CLAUDE_STORAGE) return await claudeStorageWithRetry(()=> window.storage.get(key, shared));
   try{
@@ -1032,10 +1049,14 @@ async function claudeStorageWithRetry(fn, retries=2){
 
 async function storageSet(key, value, shared=false){
   if(getSyncUrl()){
+    if(cloudBlocked(key)) return null;
     try{
       await cloudRequest({action:'set', key, value});
       return {key, value, shared};
-    }catch(e){ console.error('Fallo de sincronización (set), usando respaldo local', e); }
+    }catch(e){ console.error('Fallo de sincronización (set)', e);
+      alert('NO se guardó en la nube. Revisa internet y vuelve a guardar antes de cerrar la app.');
+      return null;
+    }
   }
   if(USING_CLAUDE_STORAGE) return await claudeStorageWithRetry(()=> window.storage.set(key, value, shared));
   try{
@@ -1046,10 +1067,14 @@ async function storageSet(key, value, shared=false){
 
 async function storageDelete(key, shared=false){
   if(getSyncUrl()){
+    if(cloudBlocked(key)) throw new Error('nube no cargada');
     try{
       await cloudRequest({action:'delete', key});
       return {key, deleted:true, shared};
-    }catch(e){ console.error('Fallo de sincronización (delete), usando respaldo local', e); }
+    }catch(e){ console.error('Fallo de sincronización (delete)', e);
+      alert('No se pudo eliminar en la nube. Intenta de nuevo.');
+      throw e;
+    }
   }
   if(USING_CLAUDE_STORAGE) return await claudeStorageWithRetry(()=> window.storage.delete(key, shared));
   try{
@@ -1094,6 +1119,7 @@ const $ = id => document.getElementById(id);
 function todayISO(offsetDays=0){
   const d = new Date();
   d.setDate(d.getDate()+offsetDays);
+  d.setMinutes(d.getMinutes()-d.getTimezoneOffset());
   return d.toISOString().slice(0,10);
 }
 
@@ -1106,15 +1132,22 @@ function formatMoney(n){
 
 function addItem(desc='', qty=1, price=0){
   itemSeq++;
-  items.push({id:'it'+itemSeq, desc, qty, price});
+  items.forEach(i=>i.open=false);
+  items.push({id:'it'+itemSeq, desc, qty, price, open:true});
   renderItems();
   renderPreview();
+  const el = document.querySelector('.item-block[data-id="it'+itemSeq+'"]');
+  if(el){ el.scrollIntoView({block:'center'}); el.querySelector('.it-desc').focus(); }
 }
 
 function removeItem(id){
   items = items.filter(i=>i.id!==id);
   renderItems();
   renderPreview();
+}
+
+function itemHeadText(i){
+  return (i.open?'▾ ':'▸ ') + (i.desc || 'Ítem sin descripción') + ' — ' + i.qty + ' × ' + formatMoney(i.price) + ' = ' + formatMoney(i.qty*i.price);
 }
 
 function renderItems(){
@@ -1129,6 +1162,8 @@ function renderItems(){
     const imgOpen = !!i.imgOpen;
     return `
     <div class="item-block" data-id="${i.id}">
+      <button type="button" class="item-head">${escapeHtml(itemHeadText(i))}</button>
+      <div class="item-body" style="display:${i.open?'block':'none'}">
       <div class="item-row">
         <input class="it-desc" value="${escapeAttr(i.desc)}" placeholder="Descripción del servicio">
         <input class="it-qty" type="number" min="0" value="${i.qty}">
@@ -1157,6 +1192,7 @@ function renderItems(){
           ${i.image ? `<button class="btn btn-small btn-text ii-remove" type="button">Quitar imagen</button>` : ''}
         </div>
       </div>
+      </div>
     </div>
   `;
   }).join('');
@@ -1164,6 +1200,13 @@ function renderItems(){
   list.querySelectorAll('.item-block').forEach(block=>{
     const id = block.dataset.id;
     const row = block.querySelector('.item-row');
+    const head = block.querySelector('.item-head');
+    head.addEventListener('click', ()=>{
+      const it = items.find(x=>x.id===id);
+      it.open = !it.open;
+      renderItems();
+    });
+    block.addEventListener('input', ()=>{ head.textContent = itemHeadText(items.find(x=>x.id===id)); });
     row.querySelector('.it-desc').addEventListener('input', e=>{ updateItem(id,'desc', e.target.value); });
     row.querySelector('.it-qty').addEventListener('input', e=>{ updateItem(id,'qty', Number(e.target.value)||0); });
     row.querySelector('.it-price').addEventListener('input', e=>{ updateItem(id,'price', Number(e.target.value)||0); });
@@ -3789,6 +3832,36 @@ function updateHistoryBadge(){
   else{ badge.style.display='none'; }
 }
 
+let histFilter = 'todas';
+function invoiceFor(q){
+  return quotesCache.find(c=>c.docType==='cuenta' && c.convertedFrom && c.convertedFrom.number===q.number);
+}
+async function approveQuote(id){
+  const q = quotesCache.find(x=>x.id===id);
+  if(!q) return;
+  const done = invoiceFor(q);
+  if(done) return loadQuoteById(done.id);
+  await loadQuoteById(id);
+  convertToInvoice();
+  if(docType==='cuenta') await saveCurrentQuote();
+}
+(function(){
+  const bar = document.createElement('div');
+  bar.className = 'hist-filters';
+  [['todas','Todas'],['cotizaciones','Cotizaciones'],['aprobadas','Aprobadas'],['cuentas','Cuentas de cobro']].forEach(([k,label])=>{
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label;
+    b.className = 'btn btn-small ' + (k==='todas' ? 'btn-primary' : 'btn-ghost');
+    b.onclick = ()=>{
+      histFilter = k;
+      [...bar.children].forEach(x=>x.className = 'btn btn-small ' + (x===b ? 'btn-primary' : 'btn-ghost'));
+      renderHistory();
+    };
+    bar.appendChild(b);
+  });
+  document.getElementById('historyList').before(bar);
+})();
+
 function renderHistory(){
   const list = $('historyList');
   updateHistoryBadge();
@@ -3797,9 +3870,11 @@ function renderHistory(){
     return;
   }
   const query = ($('historySearchInput').value || '').trim().toLowerCase();
-  let filtered = quotesCache;
+  let filtered = quotesCache.filter(q => histFilter==='todas' ? true
+    : histFilter==='cuentas' ? q.docType==='cuenta'
+    : q.docType!=='cuenta' && (histFilter==='cotizaciones' || !!q.accepted));
   if(query){
-    filtered = quotesCache.filter(q =>
+    filtered = filtered.filter(q =>
       (q.number||'').toLowerCase().includes(query) ||
       (q.client && q.client.name || '').toLowerCase().includes(query) ||
       (q.client && q.client.company || '').toLowerCase().includes(query)
@@ -3826,12 +3901,13 @@ function renderHistory(){
       <div class="h-meta">${q.date ? formatDisplayDate(q.date) : ''} · ${q.optionTotals && q.optionTotals.length>1 ? q.optionTotals.map(o=>'Op.'+o.key+' '+formatMoney(o.total)).join(' · ') : formatMoney(q.total)}</div>
       ${profitInfo.itemsWithCost > 0 ? `<div class="h-profit">💰 Ganancia estimada: ${formatMoney(profitInfo.profit)}${profitInfo.itemsWithCost < profitInfo.totalItems ? ` (${profitInfo.itemsWithCost}/${profitInfo.totalItems} ítems con costo registrado)` : ''}</div>` : ''}
       ${status ? `<button class="status-badge ${status.cls}" type="button" title="${q.docType==='cuenta' ? 'Toca para cambiar entre Pagado/Pendiente' : 'Toca para rotar entre Aceptada / Rechazada / automático'}">${status.label}</button>` : ''}
+      ${q.docType!=='cuenta' ? `<button type="button" class="btn btn-small btn-ghost hist-approve">${invoiceFor(q) ? '📄 Ver '+escapeHtml(invoiceFor(q).number) : '✅ Aprobar y pasar a cuenta de cobro'}</button>` : ''}
     </div>
   `;
   }).join('');
   list.querySelectorAll('.history-item').forEach(el=>{
     el.addEventListener('click', (e)=>{
-      if(e.target.closest('.hist-delete') || e.target.closest('.hist-dup') || e.target.closest('.status-badge')) return;
+      if(e.target.closest('.hist-delete') || e.target.closest('.hist-dup') || e.target.closest('.status-badge') || e.target.closest('.hist-approve')) return;
       loadQuoteById(el.dataset.id);
     });
     el.querySelector('.hist-delete').addEventListener('click', (e)=>{
@@ -3842,6 +3918,8 @@ function renderHistory(){
       e.stopPropagation();
       duplicateQuote(el.dataset.id);
     });
+    const approveBtn = el.querySelector('.hist-approve');
+    if(approveBtn) approveBtn.addEventListener('click', ()=> approveQuote(el.dataset.id));
     const statusBtn = el.querySelector('.status-badge');
     if(statusBtn){
       statusBtn.addEventListener('click', (e)=>{
@@ -4045,7 +4123,7 @@ async function saveCurrentQuote(){
     valid: $('quoteValid').value,
     biz: { name: $('bizName').value, id: $('bizId').value, email: $('bizEmail').value, phone: $('bizPhone').value, address: $('bizAddress').value },
     client: { name: $('clientName').value, company: $('clientCompany').value, nit: $('clientNit').value, address: $('clientAddress').value, email: $('clientEmail').value, phone: $('clientPhone').value },
-    items: items.map(i=>{ const {image, imgOpen, ...rest} = i; return rest; }),
+    items: items.map(i=>{ const {image, imgOpen, open, ...rest} = i; return rest; }),
     taxRate: Number($('taxRate').value)||0,
     discountRate: Number($('discountRate').value)||0,
     advance: Number($('advanceAmount').value)||0,
@@ -4060,6 +4138,7 @@ async function saveCurrentQuote(){
       otros: $('proposalOtros').value
     },
     accepted: existing ? !!existing.accepted : false,
+    rejected: existing ? !!existing.rejected : false,
     paid: existing ? !!existing.paid : false,
     convertedFrom: pendingConversionSource || (existing ? existing.convertedFrom : null) || null,
     total: t.total,
@@ -4073,6 +4152,11 @@ async function saveCurrentQuote(){
     quotesCache.push(record);
     const res = await storageSet(STORAGE_KEY, JSON.stringify(quotesCache), false);
     if(!res) throw new Error('sin respuesta');
+    const src = docType==='cuenta' && record.convertedFrom && quotesCache.find(q=>q.docType!=='cuenta' && q.number===record.convertedFrom.number);
+    if(src && !src.accepted){
+      src.accepted = true; src.rejected = false;
+      await storageSet(STORAGE_KEY, JSON.stringify(quotesCache), false);
+    }
     pendingConversionSource = null;
     await saveProfile();
     const wasUpdate = editingExistingNumber === record.number;
