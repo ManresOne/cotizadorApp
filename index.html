@@ -394,7 +394,7 @@
     .layout{display:block;}
     .preview-panel{display:block !important;border:none;padding:24px 0 0;box-shadow:none;background:#fff;max-width:100%;margin:0 auto;}
     .doc-masthead,.totals,.doc-notes,.prop-section,.prop-cond-table,.prop-signature{break-inside:avoid;}
-    .doc-table{break-inside:avoid-page;}
+    .doc-table{break-inside:auto;}
     .doc-table tr{break-inside:avoid;break-after:auto;}
     .doc-table thead{display:table-header-group;}
   }
@@ -2193,8 +2193,12 @@ async function buildQuotePdfBlob(){
   const wasHidden = getComputedStyle(node).display === 'none';
   if(wasHidden) node.classList.add('mobile-show');
 
-  let canvas;
+  let canvas, cortes = [];
   try{
+    const top = node.getBoundingClientRect().top;
+    const alto = node.getBoundingClientRect().height;
+    node.querySelectorAll('.doc-masthead,.doc-table tr,.totals,.option-totals,.doc-notes,.prop-section,.prop-cond-table,.prop-signature')
+      .forEach(el=> cortes.push((el.getBoundingClientRect().bottom - top) / alto));
     canvas = await html2canvas(node, {
       scale: 2,
       useCORS: true,
@@ -2208,20 +2212,28 @@ async function buildQuotePdfBlob(){
   const pdf = new jsPDF({ orientation:'portrait', unit:'mm', format:'letter' });
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
-  const imgWidth = pageWidth;
-  const imgHeight = canvas.height * imgWidth / canvas.width;
-  const imgData = canvas.toDataURL('image/jpeg', 0.95);
-
-  let heightLeft = imgHeight;
-  let position = 0;
-  pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight);
-  heightLeft -= pageHeight;
-
-  while(heightLeft > 0){
-    position = heightLeft - imgHeight;
-    pdf.addPage();
-    pdf.addImage(imgData, 'JPEG', 0, position, imgWidth, imgHeight);
-    heightLeft -= pageHeight;
+  // Se arma hoja por hoja, cortando solo entre filas o bloques
+  const margen = 8;
+  const imgWidth = pageWidth - margen*2;
+  const altoHoja = Math.floor((pageHeight - margen*2) * canvas.width / imgWidth);
+  const puntos = cortes.map(c=>Math.round(c*canvas.height)).sort((x,y)=>x-y);
+  let y = 0;
+  while(y < canvas.height - 4){
+    let fin = Math.min(y + altoHoja, canvas.height);
+    if(fin < canvas.height){
+      const seguro = puntos.filter(c=> c > y + altoHoja*0.4 && c <= fin).pop();
+      if(seguro) fin = seguro;
+    }
+    const hoja = document.createElement('canvas');
+    hoja.width = canvas.width;
+    hoja.height = fin - y;
+    const ctx = hoja.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, hoja.width, hoja.height);
+    ctx.drawImage(canvas, 0, y, canvas.width, hoja.height, 0, 0, canvas.width, hoja.height);
+    if(y > 0) pdf.addPage();
+    pdf.addImage(hoja.toDataURL('image/jpeg', 0.95), 'JPEG', margen, margen, imgWidth, hoja.height * imgWidth / canvas.width);
+    y = fin;
   }
 
   return pdf.output('blob');
