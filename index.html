@@ -4528,7 +4528,14 @@ $('maintDescPicker').addEventListener('change', e=>{
 document.querySelectorAll('#docTypeToggle button').forEach(btn=>{
   btn.addEventListener('click', ()=>{
     if(btn.dataset.type==='cuenta' && docType==='cotizacion' && !resolveOptionsForInvoice()) return;
+    if(btn.dataset.type === docType) return; // tocar el tipo actual no cambia el número
     setDocType(btn.dataset.type);
+    // Si se vuelve al tipo original del documento abierto, se recupera su número
+    const prefijo = docType === 'cuenta' ? 'CC-' : 'COT-';
+    if(editingExistingNumber && editingExistingNumber.startsWith(prefijo)){
+      $('quoteNumber').value = editingExistingNumber;
+      renderPreview();
+    }
   });
 });
 ['bizName','bizId','bizEmail','bizPhone','bizAddress','bizCity','clientName','clientCompany','clientNit','clientAddress','clientEmail','clientPhone','quoteDate','quoteValid','notes','taxRate','discountRate','advanceAmount','payBank','payAccType','payAccNumber','payHolderName','payHolderId','proposalAlcance','proposalEntrega','proposalOtros','tplIntro','tplPresentacion','tplObligacionesOferente','tplObligacionesCliente','tplGarantia','tplNoIncluye','tplCierre']
