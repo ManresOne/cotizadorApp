@@ -3495,7 +3495,7 @@ function renderPreview(){
     ${!isExtended && isAccount ? `
     <div class="doc-declaration">Esta cuenta de cobro se asimila en todos sus efectos a una letra de cambio de conformidad con el Art. 774 del código del comercio. Autorizo que en caso de incumplimiento de esta obligación sea reportado a las centrales de riesgo, se cobrarán intereses por mora.</div>
     ` : ''}
-    ${!isExtended && isAccount && (bank.bank || bank.accNumber) ? `
+    ${(bank.bank || bank.accNumber) ? `
     <div class="doc-payment">
       <div class="party-label">Datos para el pago</div>
       ${bank.bank ? `<div class="doc-payment-row"><span>Banco</span><span>${escapeHtml(bank.bank)}</span></div>`:''}
