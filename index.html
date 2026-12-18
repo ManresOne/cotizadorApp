@@ -1011,8 +1011,8 @@ async function ensureFreshToken(){
   for(let i=0; i<12 && tokenSecondsLeft() <= 120; i++) await new Promise(r=>setTimeout(r,250));
 }
 
-function pedirNuevoInicio(){
-  $('loginGateError').textContent = 'Tu sesión expiró. Inicia sesión de nuevo y repite la acción (no se perdió lo que tenías en pantalla).';
+function pedirNuevoInicio(detalle){
+  $('loginGateError').textContent = 'Tu sesión expiró. Inicia sesión de nuevo y repite la acción (no se perdió lo que tenías en pantalla).' + (detalle ? ' Motivo: ' + detalle : '');
   document.body.classList.add('locked');
   if(typeof google !== 'undefined' && google.accounts){
     google.accounts.id.renderButton($('googleSignInBtn'), { theme:'outline', size:'large', text:'signin_with', locale:'es' });
@@ -1029,7 +1029,7 @@ async function cloudRequest(payload){
   });
   if(!res.ok) throw new Error('Respuesta no válida del servidor');
   const data = await res.json();
-  if(data && data.error === 'AUTH'){ pedirNuevoInicio(); throw new Error('Sesión expirada'); }
+  if(data && data.error === 'AUTH'){ pedirNuevoInicio(data.detalle); throw new Error('Sesión expirada'); }
   if(!data || data.ok !== true) throw new Error((data && data.error) || 'Respuesta inesperada');
   return data;
 }
