@@ -437,6 +437,8 @@
   .theme-dot.active{ border-color:#fff; box-shadow:0 0 0 2px rgba(255,255,255,0.25); transform:scale(1.12); }
 .item-head{display:block;width:100%;text-align:left;padding:10px;margin:4px 0;border:1px solid var(--line);border-radius:10px;background:#F1F0EA;cursor:pointer;font:inherit;font-size:13px;overflow-wrap:anywhere;}
 .hist-approve{display:block;margin-top:8px;}
+.hist-summary{font-size:13px;margin:0 0 10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#F1F0EA;}
+.h-link{font-size:13px;margin-top:6px;font-weight:600;}
 .hist-filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
 </style>
 </head>
@@ -3547,7 +3549,7 @@ function setDocType(type){
   });
   const isAccount = type === 'cuenta';
   $('paymentHint').style.display = isAccount ? '' : 'none';
-  $('paymentBlock').style.display = isAccount ? '' : 'none';
+  $('paymentBlock').style.display = '';
   const taxInput = $('taxRate');
   if(isAccount){
     taxInput.dataset.prevValue = taxInput.value;
@@ -3855,14 +3857,20 @@ async function approveQuote(id){
   if(done) return loadQuoteById(done.id);
   await loadQuoteById(id);
   convertToInvoice();
-  if(docType==='cuenta') await saveCurrentQuote();
+  if(docType==='cuenta'){
+    $('saveBtn').textContent = '💾 Guardar cuenta de cobro';
+    const pb = $('paymentBlock');
+    const det = pb.closest('details'); if(det) det.open = true;
+    pb.scrollIntoView({block:'center'});
+    $('bankPicker').focus();
+  }
 }
 (function(){
   const bar = document.createElement('div');
   bar.className = 'hist-filters';
-  [['todas','Todas'],['cotizaciones','Cotizaciones'],['aprobadas','Aprobadas'],['cuentas','Cuentas de cobro']].forEach(([k,label])=>{
+  [['todas','Todas'],['pendientes','Por aprobar'],['cobrar','Por cobrar'],['pagadas','Pagadas']].forEach(([k,label])=>{
     const b = document.createElement('button');
-    b.type = 'button'; b.textContent = label;
+    b.type = 'button'; b.textContent = label; b.dataset.k = k; b.dataset.label = label;
     b.className = 'btn btn-small ' + (k==='todas' ? 'btn-primary' : 'btn-ghost');
     b.onclick = ()=>{
       histFilter = k;
@@ -3871,7 +3879,10 @@ async function approveQuote(id){
     };
     bar.appendChild(b);
   });
-  document.getElementById('historyList').before(bar);
+  const resumen = document.createElement('div');
+  resumen.id = 'histSummary'; resumen.className = 'hist-summary';
+  document.getElementById('historyList').before(resumen);
+  resumen.before(bar);
 })();
 
 function renderHistory(){
@@ -3882,9 +3893,21 @@ function renderHistory(){
     return;
   }
   const query = ($('historySearchInput').value || '').trim().toLowerCase();
-  let filtered = quotesCache.filter(q => histFilter==='todas' ? true
-    : histFilter==='cuentas' ? q.docType==='cuenta'
-    : q.docType!=='cuenta' && (histFilter==='cotizaciones' || !!q.accepted));
+  const enFiltro = (q,k)=> k==='todas' ? true
+    : k==='pendientes' ? (q.docType!=='cuenta' && !q.accepted && !q.rejected && !invoiceFor(q))
+    : k==='cobrar' ? (q.docType==='cuenta' && !q.paid)
+    : (q.docType==='cuenta' && !!q.paid);
+  document.querySelectorAll('.hist-filters button').forEach(b=>{
+    b.textContent = b.dataset.label + ' (' + quotesCache.filter(q=>enFiltro(q,b.dataset.k)).length + ')';
+  });
+  let porCobrar = 0, ganancia = 0;
+  quotesCache.forEach(q=>{
+    if(q.docType!=='cuenta') return;
+    if(!q.paid) porCobrar += (q.total||0) - (q.advance||0);
+    else { const g = computeQuoteProfit(q); if(g.itemsWithCost>0) ganancia += g.profit; }
+  });
+  $('histSummary').innerHTML = '💵 Por cobrar: <b>' + formatMoney(porCobrar) + '</b> · 💰 Ganancia de lo cobrado: <b>' + formatMoney(ganancia) + '</b>';
+  let filtered = quotesCache.filter(q=>enFiltro(q,histFilter));
   if(query){
     filtered = filtered.filter(q =>
       (q.number||'').toLowerCase().includes(query) ||
@@ -3913,7 +3936,7 @@ function renderHistory(){
       <div class="h-meta">${q.date ? formatDisplayDate(q.date) : ''} · ${q.optionTotals && q.optionTotals.length>1 ? q.optionTotals.map(o=>'Op.'+o.key+' '+formatMoney(o.total)).join(' · ') : formatMoney(q.total)}</div>
       ${profitInfo.itemsWithCost > 0 ? `<div class="h-profit">💰 Ganancia estimada: ${formatMoney(profitInfo.profit)}${profitInfo.itemsWithCost < profitInfo.totalItems ? ` (${profitInfo.itemsWithCost}/${profitInfo.totalItems} ítems con costo registrado)` : ''}</div>` : ''}
       ${status ? `<button class="status-badge ${status.cls}" type="button" title="${q.docType==='cuenta' ? 'Toca para cambiar entre Pagado/Pendiente' : 'Toca para rotar entre Aceptada / Rechazada / automático'}">${status.label}</button>` : ''}
-      ${q.docType!=='cuenta' ? `<button type="button" class="btn btn-small btn-ghost hist-approve">${invoiceFor(q) ? '📄 Ver '+escapeHtml(invoiceFor(q).number) : '✅ Aprobar y pasar a cuenta de cobro'}</button>` : ''}
+      ${q.docType!=='cuenta' ? (invoiceFor(q) ? `<div class="h-link">→ ${escapeHtml(invoiceFor(q).number)} · ${invoiceFor(q).paid ? 'Pagada' : 'Por cobrar'}</div><button type="button" class="btn btn-small btn-ghost hist-approve">📄 Ver cuenta de cobro</button>` : `<button type="button" class="btn btn-small btn-primary hist-approve">✅ Aprobar y pasar a cuenta de cobro</button>`) : (q.convertedFrom ? `<div class="h-link">← de ${escapeHtml(q.convertedFrom.number)}</div>` : '')}
     </div>
   `;
   }).join('');
