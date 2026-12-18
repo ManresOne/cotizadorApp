@@ -436,6 +436,8 @@
   .theme-dot:hover{ transform:scale(1.12); }
   .theme-dot.active{ border-color:#fff; box-shadow:0 0 0 2px rgba(255,255,255,0.25); transform:scale(1.12); }
 .item-head{display:block;width:100%;text-align:left;padding:10px;margin:4px 0;border:1px solid var(--line);border-radius:10px;background:#F1F0EA;cursor:pointer;font:inherit;font-size:13px;overflow-wrap:anywhere;}
+.ai-assist{margin-top:6px;}
+.ai-draft{white-space:pre-wrap;font-size:13px;padding:10px;margin:6px 0;border:1px dashed var(--line);border-radius:10px;background:#F1F0EA;}
 .hist-approve{display:block;margin-top:8px;}
 .hist-summary{font-size:13px;margin:0 0 10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#F1F0EA;}
 .h-link{font-size:13px;margin-top:6px;font-weight:600;}
@@ -994,15 +996,40 @@ function setSyncUrl(url){
   }catch(e){}
 }
 
+const TOKEN_KEY = 'cotizador::id-token';
+function getIdToken(){ try{ return sessionStorage.getItem(TOKEN_KEY) || ''; }catch(e){ return ''; } }
+function tokenSecondsLeft(){
+  const p = decodeJwt(getIdToken());
+  return p && p.exp ? p.exp - Math.floor(Date.now()/1000) : 0;
+}
+let tokenAlLoad = tokenSecondsLeft() > 60;
+
+async function ensureFreshToken(){
+  if(tokenSecondsLeft() > 120) return;
+  if(typeof google === 'undefined' || !google.accounts) return;
+  google.accounts.id.prompt();
+  for(let i=0; i<12 && tokenSecondsLeft() <= 120; i++) await new Promise(r=>setTimeout(r,250));
+}
+
+function pedirNuevoInicio(){
+  $('loginGateError').textContent = 'Tu sesión expiró. Inicia sesión de nuevo y repite la acción (no se perdió lo que tenías en pantalla).';
+  document.body.classList.add('locked');
+  if(typeof google !== 'undefined' && google.accounts){
+    google.accounts.id.renderButton($('googleSignInBtn'), { theme:'outline', size:'large', text:'signin_with', locale:'es' });
+  }
+}
+
 async function cloudRequest(payload){
   const url = getSyncUrl();
+  await ensureFreshToken();
   const res = await fetch(url, {
     method: 'POST',
     headers: {'Content-Type':'text/plain;charset=utf-8'},
-    body: JSON.stringify(payload)
+    body: JSON.stringify({...payload, idToken: getIdToken()})
   });
   if(!res.ok) throw new Error('Respuesta no válida del servidor');
   const data = await res.json();
+  if(data && data.error === 'AUTH'){ pedirNuevoInicio(); throw new Error('Sesión expirada'); }
   if(!data || data.ok !== true) throw new Error((data && data.error) || 'Respuesta inesperada');
   return data;
 }
@@ -4641,7 +4668,8 @@ function handleCredentialResponse(response){
   const email = payload.email.toLowerCase();
   const allowed = payload.email_verified && ALLOWED_EMAILS.map(e=>e.toLowerCase()).includes(email);
   if(allowed){
-    try{ sessionStorage.setItem(AUTH_KEY, email); }catch(e){}
+    try{ sessionStorage.setItem(AUTH_KEY, email); sessionStorage.setItem(TOKEN_KEY, response.credential); }catch(e){}
+    if(!tokenAlLoad){ location.reload(); return; } // la primera carga no tenía sesión válida
     unlockApp();
   }else{
     $('loginGateError').textContent = `La cuenta ${payload.email} no tiene acceso a esta herramienta.`;
@@ -4654,7 +4682,7 @@ function unlockApp(){
 }
 
 function lockApp(){
-  try{ sessionStorage.removeItem(AUTH_KEY); }catch(e){}
+  try{ sessionStorage.removeItem(AUTH_KEY); sessionStorage.removeItem(TOKEN_KEY); }catch(e){}
   document.body.classList.add('locked');
   $('logoutBtn').style.display = 'none';
   location.reload();
@@ -4663,7 +4691,10 @@ function lockApp(){
 function checkExistingSession(){
   try{
     const saved = sessionStorage.getItem(AUTH_KEY);
-    if(saved && ALLOWED_EMAILS.map(e=>e.toLowerCase()).includes(saved)){
+    if(saved && tokenAlLoad && ALLOWED_EMAILS.map(e=>e.toLowerCase()).includes(saved)){
+      if(typeof google !== 'undefined' && google.accounts){
+        google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: handleCredentialResponse, auto_select: true });
+      }
       unlockApp();
       return true;
     }
@@ -4676,7 +4707,8 @@ window.addEventListener('load', function(){
   if(typeof google !== 'undefined' && google.accounts){
     google.accounts.id.initialize({
       client_id: GOOGLE_CLIENT_ID,
-      callback: handleCredentialResponse
+      callback: handleCredentialResponse,
+      auto_select: true
     });
     google.accounts.id.renderButton($('googleSignInBtn'), { theme:'outline', size:'large', text:'signin_with', locale:'es' });
   }else{
@@ -4685,6 +4717,41 @@ window.addEventListener('load', function(){
 });
 
 $('logoutBtn').addEventListener('click', lockApp);
+
+// ===== Asistente de redacción con IA =====
+function aiContext(){
+  const t = getTotals();
+  return {
+    tipo: docType === 'cuenta' ? 'cuenta de cobro' : 'cotización',
+    cliente: ($('clientName').value + ' ' + $('clientCompany').value).trim(),
+    items: items.map(i=>i.qty + ' x ' + i.desc).filter(x=>x.trim()!=='x').join('; '),
+    total: formatMoney(t.total)
+  };
+}
+[['proposalAlcance','alcance'],['proposalOtros','otros'],['notes','notas']].forEach(([id,kind])=>{
+  const ta = $(id);
+  const wrap = document.createElement('div');
+  wrap.className = 'ai-assist';
+  wrap.innerHTML = '<button type="button" class="btn btn-small btn-ghost ai-go">✨ Redactar con IA</button><div class="ai-out"></div>';
+  ta.insertAdjacentElement('afterend', wrap);
+  const go = wrap.querySelector('.ai-go'), out = wrap.querySelector('.ai-out');
+  go.addEventListener('click', async ()=>{
+    if(!getSyncUrl()){ alert('Conecta primero la sincronización en la nube (Configuración técnica).'); return; }
+    go.disabled = true; go.textContent = '✨ Redactando…'; out.textContent = '';
+    try{
+      const data = await cloudRequest({action:'ai_write', kind, draft: ta.value, ...aiContext()});
+      out.innerHTML = '<div class="ai-draft"></div><button type="button" class="btn btn-small btn-primary ai-use">Usar este texto</button> <button type="button" class="btn btn-small btn-ghost ai-no">Descartar</button>';
+      out.querySelector('.ai-draft').textContent = data.text;
+      out.querySelector('.ai-use').onclick = ()=>{ ta.value = data.text; ta.dispatchEvent(new Event('input',{bubbles:true})); out.textContent = ''; };
+      out.querySelector('.ai-no').onclick = ()=>{ out.textContent = ''; };
+    }catch(e){
+      console.error(e);
+      out.textContent = 'No se pudo redactar. Revisa tu conexión y que el script esté actualizado.';
+    }finally{
+      go.disabled = false; go.textContent = '✨ Redactar con IA';
+    }
+  });
+});
 // ===== Fin acceso restringido =====
 
 (async function init(){
