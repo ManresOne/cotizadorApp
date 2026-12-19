@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&family=Baloo+2:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&family=Hanken+Grotesk:wght@400;500;600;700&family=Baloo+2:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.5.0/chart.umd.min.js"></script>
@@ -440,6 +440,21 @@
 .hist-summary{font-size:13px;margin:0 0 10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#F1F0EA;}
 .h-link{font-size:13px;margin-top:6px;font-weight:600;}
 .hist-filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;}
+
+  /* ===== Rediseño visual: solo la interfaz; los documentos impresos/compartidos no se tocan ===== */
+  body{background:#F4F5F7 !important;}
+  body :not(.preview-panel):not(.preview-panel *):not([class*="doc-"]):not([class*="doc-"] *):not([class*="report"]):not([class*="report"] *):not([class*="prop-"] *){font-family:'Hanken Grotesk',sans-serif;}
+  .btn{border-radius:10px;font-weight:600;letter-spacing:0;}
+  .btn-small{border-radius:10px;}
+  .btn-primary{--ui-ink:#1F4FD8;}
+  .settings-block{border:1px solid #E6E8EC;border-radius:14px;box-shadow:none;}
+  .settings-block:hover{box-shadow:none;}
+  .settings-block[open]{border-left-color:#E6E8EC;}
+  input,textarea,select{border-radius:10px;border-color:#D5D9E0;}
+  input:focus,textarea:focus,select:focus{border-color:#1F4FD8;box-shadow:0 0 0 3px rgba(31,79,216,0.15);}
+  .item-head{background:#F4F5F7;border-radius:10px;}
+  .hist-summary{background:#fff;border-radius:14px;}
+  @media (prefers-reduced-motion:reduce){.btn{transition:none;}.btn:hover,.btn:active{transform:none;}}
 </style>
 </head>
 <body class="locked">
