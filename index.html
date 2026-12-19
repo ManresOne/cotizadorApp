@@ -456,10 +456,14 @@
   .hist-summary{background:#fff;border-radius:14px;}
   /* Computador: el formulario va solo y centrado; la vista previa se muestra con el botón inferior */
   @media screen and (min-width:861px){
-    .layout:not(.with-preview){grid-template-columns:minmax(0,820px);justify-content:center;}
-    .layout:not(.with-preview) .preview-panel:not(.mobile-show){display:none;}
+    .layout{grid-template-columns:minmax(0,1fr);}
+    .layout .preview-panel:not(.mobile-show){display:none;}
+    .preview-panel.preview-modal{position:fixed;top:3vh;left:50%;transform:translateX(-50%);width:min(860px,94vw);max-height:84vh;overflow:auto;z-index:60;box-shadow:0 20px 60px rgba(20,24,31,0.35);}
+    .mobile-preview-toggle.showing{z-index:70;}
     .mobile-preview-toggle{display:flex;}
   }
+  .preview-backdrop{position:fixed;inset:0;background:rgba(20,24,31,0.55);z-index:59;}
+  @media print{.preview-panel.preview-modal{position:static !important;transform:none !important;width:auto !important;max-height:none !important;box-shadow:none !important;}.preview-backdrop{display:none !important;}}
   @media (prefers-reduced-motion:reduce){.btn{transition:none;}.btn:hover,.btn:active{transform:none;}}
 </style>
 </head>
@@ -555,7 +559,7 @@
         </div>
       </details>
 
-      <details class="settings-block" id="clientBlock" open>
+      <details class="settings-block" id="clientBlock">
         <summary><svg class="sec-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#A9834F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 20c0-4 3.5-6 8-6s8 2 8 6"></path></svg>Cliente</summary>
         <div class="searchable-select" id="clientPickerWrap">
           <input type="text" id="clientPickerInput" class="client-picker" placeholder="🔍 Buscar cliente guardado por nombre..." autocomplete="off">
@@ -580,7 +584,7 @@
         </div>
       </details>
 
-      <details class="settings-block" id="detailsBlock" open>
+      <details class="settings-block" id="detailsBlock">
         <summary><svg class="sec-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#A9834F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"></rect><line x1="3" y1="9" x2="21" y2="9"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="16" y1="2" x2="16" y2="6"></line></svg>Detalles</summary>
         <div class="field-grid">
           <label>Número<input id="quoteNumber" readonly></label>
@@ -677,7 +681,7 @@
         </div>
       </details>
 
-      <details class="settings-block" id="itemsBlock" open>
+      <details class="settings-block" id="itemsBlock">
         <summary><svg class="sec-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#A9834F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="6" x2="21" y2="6"></line><line x1="9" y1="12" x2="21" y2="12"></line><line x1="9" y1="18" x2="21" y2="18"></line><circle cx="4.5" cy="6" r="1.2" fill="#A9834F"></circle><circle cx="4.5" cy="12" r="1.2" fill="#A9834F"></circle><circle cx="4.5" cy="18" r="1.2" fill="#A9834F"></circle></svg>Ítems</summary>
         <button id="addItemBtn" class="btn btn-small btn-ghost" style="margin-bottom:10px;">+ Añadir ítem</button>
         <div class="items-head">
@@ -4537,19 +4541,24 @@ $('mobilePreviewToggle').addEventListener('click', ()=>{
   const btn = $('mobilePreviewToggle');
   const showing = panel.classList.toggle('mobile-show');
   const escritorio = window.matchMedia('(min-width:861px)').matches;
-  document.querySelector('.layout').classList.toggle('with-preview', showing);
-  try{ localStorage.setItem('cotizador::preview-escritorio', showing ? '1' : '0'); }catch(e){}
-  btn.textContent = showing ? (escritorio ? '🙈 Ocultar vista previa' : '📝 Volver al formulario') : '👁️ Ver vista previa';
+  if(escritorio){
+    panel.classList.toggle('preview-modal', showing);
+    let fondo = $('previewBackdrop');
+    if(showing && !fondo){
+      fondo = document.createElement('div');
+      fondo.id = 'previewBackdrop'; fondo.className = 'preview-backdrop';
+      fondo.addEventListener('click', ()=> btn.click());
+      document.body.appendChild(fondo);
+    }else if(!showing && fondo){ fondo.remove(); }
+  }
+  btn.textContent = showing ? (escritorio ? '✕ Cerrar vista previa' : '📝 Volver al formulario') : '👁️ Ver vista previa';
   btn.classList.toggle('showing', showing);
   if(showing && !escritorio) panel.scrollIntoView({ behavior:'smooth', block:'start' });
   else if(!escritorio) document.querySelector('.form-panel').scrollIntoView({ behavior:'smooth', block:'start' });
 });
-// En computador se recuerda si la dejaste visible
-try{
-  if(window.matchMedia('(min-width:861px)').matches && localStorage.getItem('cotizador::preview-escritorio') === '1'){
-    $('mobilePreviewToggle').click();
-  }
-}catch(e){}
+document.addEventListener('keydown', e=>{
+  if(e.key === 'Escape' && $('previewPanel').classList.contains('preview-modal')) $('mobilePreviewToggle').click();
+});
 $('whatsappBtn').addEventListener('click', sendWhatsApp);
 $('gmailBtn').addEventListener('click', sendGmail);
 $('nativeShareBtn').addEventListener('click', shareViaNative);
