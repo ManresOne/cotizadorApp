@@ -454,6 +454,12 @@
   input:focus,textarea:focus,select:focus{border-color:#1F4FD8;box-shadow:0 0 0 3px rgba(31,79,216,0.15);}
   .item-head{background:#F4F5F7;border-radius:10px;}
   .hist-summary{background:#fff;border-radius:14px;}
+  /* Computador: el formulario va solo y centrado; la vista previa se muestra con el botón inferior */
+  @media screen and (min-width:861px){
+    .layout:not(.with-preview){grid-template-columns:minmax(0,820px);justify-content:center;}
+    .layout:not(.with-preview) .preview-panel:not(.mobile-show){display:none;}
+    .mobile-preview-toggle{display:flex;}
+  }
   @media (prefers-reduced-motion:reduce){.btn{transition:none;}.btn:hover,.btn:active{transform:none;}}
 </style>
 </head>
@@ -4530,11 +4536,20 @@ $('mobilePreviewToggle').addEventListener('click', ()=>{
   const panel = $('previewPanel');
   const btn = $('mobilePreviewToggle');
   const showing = panel.classList.toggle('mobile-show');
-  btn.textContent = showing ? '📝 Volver al formulario' : '👁️ Ver vista previa';
+  const escritorio = window.matchMedia('(min-width:861px)').matches;
+  document.querySelector('.layout').classList.toggle('with-preview', showing);
+  try{ localStorage.setItem('cotizador::preview-escritorio', showing ? '1' : '0'); }catch(e){}
+  btn.textContent = showing ? (escritorio ? '🙈 Ocultar vista previa' : '📝 Volver al formulario') : '👁️ Ver vista previa';
   btn.classList.toggle('showing', showing);
-  if(showing) panel.scrollIntoView({ behavior:'smooth', block:'start' });
-  else document.querySelector('.form-panel').scrollIntoView({ behavior:'smooth', block:'start' });
+  if(showing && !escritorio) panel.scrollIntoView({ behavior:'smooth', block:'start' });
+  else if(!escritorio) document.querySelector('.form-panel').scrollIntoView({ behavior:'smooth', block:'start' });
 });
+// En computador se recuerda si la dejaste visible
+try{
+  if(window.matchMedia('(min-width:861px)').matches && localStorage.getItem('cotizador::preview-escritorio') === '1'){
+    $('mobilePreviewToggle').click();
+  }
+}catch(e){}
 $('whatsappBtn').addEventListener('click', sendWhatsApp);
 $('gmailBtn').addEventListener('click', sendGmail);
 $('nativeShareBtn').addEventListener('click', shareViaNative);
