@@ -458,10 +458,11 @@
   @media screen and (min-width:861px){
     .layout{grid-template-columns:minmax(0,1fr);}
     .layout .preview-panel:not(.mobile-show){display:none;}
-    .preview-panel.preview-modal{position:fixed;top:3vh;left:50%;transform:translateX(-50%);width:min(860px,94vw);max-height:84vh;overflow:auto;z-index:60;box-shadow:0 20px 60px rgba(20,24,31,0.35);}
-    .mobile-preview-toggle.showing{z-index:70;}
-    .mobile-preview-toggle{display:flex;}
   }
+  .mobile-preview-toggle{display:flex;}
+  .preview-panel.preview-modal{position:fixed;top:3vh;left:50%;transform:translateX(-50%);width:min(860px,94vw);max-height:84vh;overflow:auto;z-index:60;box-shadow:0 20px 60px rgba(20,24,31,0.35);}
+  .mobile-preview-toggle.showing{z-index:70;}
+  @media screen and (max-width:860px){.preview-panel.preview-modal{width:96vw;top:2vh;max-height:82vh;padding:34px 16px 26px;}}
   .preview-backdrop{position:fixed;inset:0;background:rgba(20,24,31,0.55);z-index:59;}
   @media print{.preview-panel.preview-modal{position:static !important;transform:none !important;width:auto !important;max-height:none !important;box-shadow:none !important;}.preview-backdrop{display:none !important;}}
   @media (prefers-reduced-motion:reduce){.btn{transition:none;}.btn:hover,.btn:active{transform:none;}}
@@ -4540,8 +4541,7 @@ $('mobilePreviewToggle').addEventListener('click', ()=>{
   const panel = $('previewPanel');
   const btn = $('mobilePreviewToggle');
   const showing = panel.classList.toggle('mobile-show');
-  const escritorio = window.matchMedia('(min-width:861px)').matches;
-  if(escritorio){
+  {
     panel.classList.toggle('preview-modal', showing);
     let fondo = $('previewBackdrop');
     if(showing && !fondo){
@@ -4551,10 +4551,8 @@ $('mobilePreviewToggle').addEventListener('click', ()=>{
       document.body.appendChild(fondo);
     }else if(!showing && fondo){ fondo.remove(); }
   }
-  btn.textContent = showing ? (escritorio ? '✕ Cerrar vista previa' : '📝 Volver al formulario') : '👁️ Ver vista previa';
+  btn.textContent = showing ? '✕ Cerrar vista previa' : '👁️ Ver vista previa';
   btn.classList.toggle('showing', showing);
-  if(showing && !escritorio) panel.scrollIntoView({ behavior:'smooth', block:'start' });
-  else if(!escritorio) document.querySelector('.form-panel').scrollIntoView({ behavior:'smooth', block:'start' });
 });
 document.addEventListener('keydown', e=>{
   if(e.key === 'Escape' && $('previewPanel').classList.contains('preview-modal')) $('mobilePreviewToggle').click();
